@@ -92,7 +92,7 @@ def _step(mode, R, rows, *, hidden=True, seed=True, greedy=True, dtype=None):
             ),
         ),
         reuse_dsa_topk_indices=seed,
-        sampling_info=SimpleNamespace(is_all_greedy=greedy),
+        sampling_info=SimpleNamespace(facts=SimpleNamespace(all_greedy=greedy)),
     )
 
 

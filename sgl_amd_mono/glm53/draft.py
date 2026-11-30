@@ -115,7 +115,7 @@ SGLANG_READS = {
         "is_draft_extend_v2",
         "is_decode",
     ),
-    "srt/sampling/sampling_batch_info.py": ("is_all_greedy",),
+    "srt/sampling/sampling_batch_info.py": ("all_greedy",),
     "srt/speculative/*.py": (
         "hidden_states",
         "dsa_topk_indices",
@@ -291,7 +291,11 @@ class _Draft:
             # a draft decode that samples its proposal (under rejection sampling, a
             # batch not all greedy) runs SGLang's path
             info = fb.sampling_info
-            if self.rejection_sampling and info is not None and not info.is_all_greedy:
+            if (
+                self.rejection_sampling
+                and info is not None
+                and not info.facts.all_greedy
+            ):
                 return None
             return "shared", target._width(n)
         return None
