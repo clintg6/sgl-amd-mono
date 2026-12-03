@@ -115,7 +115,7 @@ SGLANG_READS = {
         "is_draft_extend_v2",
         "is_decode",
     ),
-    "srt/sampling/sampling_batch_info.py": ("is_all_greedy",),
+    "srt/sampling/sampling_batch_info.py": ("facts", "all_greedy"),
     "srt/speculative/*.py": (
         "hidden_states",
         "dsa_topk_indices",
@@ -203,6 +203,13 @@ def _standard_reasons(model, hf_config) -> list[str]:
 
 def _is_capturing() -> bool:
     return torch.cuda.is_available() and torch.cuda.is_current_stream_capturing()
+
+
+def _all_greedy(info) -> bool:
+    facts = getattr(info, "facts", None)
+    if facts is None:  # SGLang before sgl-project/sglang#53649
+        return info.is_all_greedy
+    return facts.all_greedy
 
 
 class _Standard:
@@ -296,7 +303,7 @@ class _Draft:
             # a draft decode that samples its proposal (under rejection sampling, a
             # batch not all greedy) runs SGLang's path
             info = fb.sampling_info
-            if self.rejection_sampling and info is not None and not info.is_all_greedy:
+            if self.rejection_sampling and info is not None and not _all_greedy(info):
                 return None
             return "shared", target._width(n, self.decode_widths)
         return None
@@ -351,7 +358,7 @@ class _Draft:
         backend = get_attn_backend().decode_attention_backend_str
         if backend not in DRAFT_ATTENTION_BACKENDS:
             raise ValueError(
-                f"--monokernel-backend: {SPEC.name} needs a draft attention backend "
+                f"monokernel {SPEC.name} needs a draft attention backend "
                 f"in {sorted(DRAFT_ATTENTION_BACKENDS)}, this {mode} step's is "
                 f"{backend!r}"
             )

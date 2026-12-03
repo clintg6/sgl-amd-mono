@@ -24,7 +24,6 @@ HF = os.environ.get("CI_MODEL_ROOT", "/models")
 # Every checkpoint the library supports, by Hugging Face ID under HF, kept on the
 # CI nodes' local disk (`python3 models.py checkpoints`; a staging job with
 # CI_MODEL=all mirrors them), including the models CI cannot serve yet.
-# moonshotai/Kimi-K3.1 is on neither Hugging Face nor the cluster yet.
 CHECKPOINTS = [
     f"{HF}/{repo}"
     for repo in (
@@ -38,7 +37,7 @@ CHECKPOINTS = [
         "moonshotai/Kimi-K3",
         "amd/Kimi-K3-Quark-MXFP4-AttnFP8",
         "RadixArk/Kimi-K3-DSpark",
-        "moonshotai/Kimi-K3.1",
+        "moonshotai/Kimi-K3.1-Pro",
         "RadixArk/Kimi-K3.1-DFlash2",
         "amd/MiniMax-M3-MXFP4",
         "Inferact/MiniMax-M3-EAGLE3-GQA",
@@ -400,21 +399,24 @@ MODELS = {
     },
     "kimi_k31": {
         "name": "Kimi-K3.1",
-        # the weekly run (Saturdays): its unit, kernel and timing tests until it
-        # has a checkpoint and a serving recipe
+        # the weekly run (Saturdays)
         "weekly": True,
         "packages": ["kimi_k31", "kimi_k3"],
         "tp": 8,
-        # moonshotai/Kimi-K3.1; not on the CI nodes yet, and no serving recipe
-        "paths": {},
+        "paths": {
+            "KIMI_K31_MODEL_PATH": f"{HF}/moonshotai/Kimi-K3.1-Pro",
+            "KIMI_K31_DFLASH_MODEL_PATH": f"{HF}/RadixArk/Kimi-K3.1-DFlash2",
+        },
+        "recipe": ("kimi_k31_server", "ARGS"),
         "kernel_tests": ["test/kernels/test_kimi_k31_k1_ring.py"],
-        "e2e_tests": [],
+        "e2e_tests": ["test/e2e/test_kimi_k31_server.py"],
         "microbench": [
             "torchrun --nproc-per-node 8 test/kernels/kimi_k31/layer_bench.py --rows 16,128"
         ],
-        "evals": [],
-        "concurrency": [],
-        "gate_concurrency": [],
+        "evals": TEXT_EVALS,
+        # the recipe runs one request a step (DFLASH verify steps of one request)
+        "concurrency": [1],
+        "gate_concurrency": [1],
     },
     "minimax_m3": {
         "name": "MiniMax-M3 (MXFP4)",
@@ -479,6 +481,27 @@ MODELS = {
         "evals": TEXT_EVALS,
         # EAGLE verify steps of 4 rows a request: 8 requests fill the 32-row width
         "concurrency": [1, 2, 4, 8],
+        "gate_concurrency": [1, 8],
+    },
+    "qwen38_a95b_mxfp4": {
+        "name": "Qwen3.8-2.4T-A95B (MXFP4)",
+        # the weekly run only (Saturdays): InferenceX does not benchmark it, so it
+        # is not in the PR test or the nightly. A dispatch with
+        # models=qwen38_a95b_mxfp4 still runs it.
+        "pr": False,
+        "weekly": True,
+        "packages": ["qwen38_a95b_mxfp4"],
+        "tp": 8,
+        "paths": {
+            "QWEN38_A95B_MXFP4_MODEL_PATH": f"{HF}/amd/Qwen3.8-2.4T-A95B-Quark-MXFP4"
+        },
+        "recipe": ("qwen38_a95b_mxfp4_server", "ARGS"),
+        "kernel_tests": ["test/kernels/test_qwen38_a95b_mxfp4_kernels.py"],
+        "e2e_tests": ["test/e2e/test_qwen38_a95b_mxfp4_server.py"],
+        "microbench": [],
+        "evals": TEXT_EVALS,
+        # decode steps of up to 8 rows
+        "concurrency": [1, 2, 4, 8, 16],
         "gate_concurrency": [1, 8],
     },
     "qwen38_flash_next": {

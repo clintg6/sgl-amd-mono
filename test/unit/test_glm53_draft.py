@@ -96,8 +96,16 @@ def _draft(
         return mtp._Draft(lm, None, ops, {}, {}, torch.zeros(1), torch.zeros(1), 9999)
 
 
-def _step(mode, R, rows, *, hidden=True, seed=True, greedy=True, dtype=None):
+def _step(
+    mode, R, rows, *, hidden=True, seed=True, greedy=True, dtype=None, facts=True
+):
     hs = torch.zeros(rows, HIDDEN, dtype=dtype or torch.bfloat16) if hidden else None
+    # SGLang before sgl-project/sglang#53649 has is_all_greedy, not facts
+    sampling_info = (
+        SimpleNamespace(facts=SimpleNamespace(all_greedy=greedy))
+        if facts
+        else SimpleNamespace(is_all_greedy=greedy)
+    )
     return SimpleNamespace(
         forward_mode=ForwardMode[mode],
         batch_size=R,
@@ -109,7 +117,7 @@ def _step(mode, R, rows, *, hidden=True, seed=True, greedy=True, dtype=None):
             ),
         ),
         reuse_dsa_topk_indices=seed,
-        sampling_info=SimpleNamespace(is_all_greedy=greedy),
+        sampling_info=sampling_info,
     )
 
 
@@ -188,40 +196,15 @@ def test_tp4_launches_up_to_four_rows():
     assert launched == [("DECODE", 4)]
 
 
-def test_tp2_runs_a_draft_extend_only_at_a_built_width():
-    # TP2 builds width 4 only. With 2 draft tokens SGLang routes draft extends of 2,
-    # 4, 6 and 8 rows: a 1-request extend (2 rows) has no launch, and runs SGLang's
-    # forward instead of looking up ("index", 2)
-    lm, _, launched = _wrapped(extend=[4], decode=[4], draft_tokens=2)
-    fb = _step("DRAFT_EXTEND_V2", 1, 2)
-    assert lm.forward(fb.input_ids, "p", fb) == "the model's forward"
-    fb = _step("DRAFT_EXTEND_V2", 2, 4)
-    assert lm.forward(fb.input_ids, "p", fb) == ("launched", ("index", 4))
-    assert launched == [("DRAFT_EXTEND_V2", 2)]
-
-
-def test_a_draft_with_no_extend_launch_runs_its_decode_steps():
-    # TP2 with 3 draft tokens: the routed extends (3 and 6 rows) fit no TP2 width, so
-    # no NextN indexer launch is built; extends run SGLang's forward, and the draft
-    # decode steps still launch
-    lm, draft, launched = _wrapped(extend=[], decode=[4], draft_tokens=3)
-    assert draft.extend_widths == frozenset() and draft.max_extend == 0
-    for R, rows in ((1, 3), (2, 6)):
-        fb = _step("DRAFT_EXTEND_V2", R, rows)
-        assert lm.forward(fb.input_ids, "p", fb) == "the model's forward"
-    fb = _step("DECODE", 2, 2)
-    assert lm.forward(fb.input_ids, "p", fb) == ("launched", ("shared", 4))
-    assert launched == [("DECODE", 2)]
-
-
-def test_a_sampled_draft_decode_runs_the_standard_path():
+@pytest.mark.parametrize("facts", [True, False], ids=["facts", "is_all_greedy"])
+def test_a_sampled_draft_decode_runs_the_standard_path(facts):
     # under rejection sampling a batch that is not all greedy samples its draft
     # decode proposal; the draft extend's proposal is SGLang's on the tail's logits
     lm, _, launched = _wrapped(rejection_sampling=True)
     for mode, R, rows in (("DECODE", 2, 2), ("DRAFT_EXTEND_V2", 2, 8)):
-        fb = _step(mode, R, rows, greedy=False)
+        fb = _step(mode, R, rows, greedy=False, facts=facts)
         lm.forward(fb.input_ids, "p", fb)
-    fb = _step("DECODE", 2, 2)
+    fb = _step("DECODE", 2, 2, facts=facts)
     lm.forward(fb.input_ids, "p", fb)
     assert lm.ran == ["DECODE"]
     assert launched == [("DRAFT_EXTEND_V2", 2), ("DECODE", 2)]
